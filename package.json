@@ -1,0 +1,48 @@
+{
+  "name": "@grula/cli",
+  "version": "0.1.0",
+  "description": "Command line for the Grula Pricing Intelligence Platform, made for AI agents and scripts.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "grula": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/The-Grula/pricing-intelligence-platform-cli.git"
+  },
+  "homepage": "https://github.com/The-Grula/pricing-intelligence-platform-cli#readme",
+  "bugs": "https://github.com/The-Grula/pricing-intelligence-platform-cli/issues",
+  "keywords": [
+    "grula",
+    "pricing",
+    "cli",
+    "ai-agents"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "e2e": "node --test \"e2e/*.test.ts\"",
+    "spec:check": "node scripts/spec.ts check",
+    "spec:update": "node scripts/spec.ts update && npm run spec:types",
+    "spec:types": "openapi-typescript openapi/v1.json --output src/generated/api.ts",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

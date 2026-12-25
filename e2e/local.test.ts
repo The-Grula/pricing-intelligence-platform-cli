@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+interface Item {
+  id: string;
+  name: string;
+}
+
+interface Page<T = Item> {
+  items: T[];
+}
+
+interface Result {
+  exitCode: number;
+  output: string;
+  error: { code: string; message: string } | undefined;
+}
+
+const apiUrl = process.env.GRULA_API_URL ?? '';
+const tokenFile = process.env.GRULA_E2E_TOKEN_FILE ?? '';
+const main = fileURLToPath(new URL('../dist/main.js', import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), 'grula-e2e-'));
+const today = new Date().toISOString().slice(0, 10);
+const nextYear = `${new Date().getUTCFullYear() + 1}-01-01`;
+const marker = `cli-e2e-${Date.now()}`;
+let environmentId = process.env.GRULA_ENVIRONMENT_ID ?? '';
+
+function grula(...args: string[]): Promise<Result> {
+  const env = {
+    ...process.env,
+    GRULA_API_URL: apiUrl,
+    GRULA_TOKEN: readFileSync(tokenFile, 'utf8').trim(),
+    GRULA_CONFIG_DIR: folder,
+    GRULA_ENVIRONMENT_ID: environmentId,
+  };
+
+  return new Promise((resolve) => {
+    execFile(process.execPath, [main, ...args], { env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) =>
+      resolve({
+        exitCode: typeof error?.code === 'number' ? error.code : 0,
+        output: stdout,
+        error: stderr ? (JSON.parse(stderr) as { error: { code: string; message: string } }).error : undefined,
+      }),
+    );
+  });
+}
+
+async function succeed<T>(...args: string[]): Promise<T> {
+  const result = await grula(...args);
+  assert.equal(result.exitCode, 0, `${args.join(' ')}: ${JSON.stringify(result.error)}`);
+  return (result.output ? JSON.parse(result.output) : undefined) as T;
+}
+
+function writeJson(name: string, value: unknown): string {
+  const file = join(folder, name);
+  writeFileSync(file, JSON.stringify(value));
+  return file;
+}
+
+before(async () => {
+  assert.match(apiUrl, /^http:\/\/localhost:\d+$/, 'These tests change data. GRULA_API_URL must be a local API, like http://localhost:60052');
+  assert.ok(tokenFile, 'GRULA_E2E_TOKEN_FILE must name a file with a Personal Access Token of a Manager or Administrator');
+
+  if (!environmentId) {
+    const status = await succeed<{ organizations: { environments: Item[] }[] }>('auth', 'status');
+    environmentId = status.organizations[0]?.environments[0]?.id ?? '';
+  }
+});
+
+after(() => rmSync(folder, { recursive: true, force: true }));
+
+test('reads', async () => {
+  const [firstDriver] = (await succeed<Page>('drivers', 'list')).items;
+  assert.ok(firstDriver);
+  const commands = [
+    ['pricing-version', 'get'],
+    ['price-lists', 'list'],
+    ['price-list-drivers', 'list'],
+    ['price-adjustment-categories', 'list'],
+    ['drivers', 'get', firstDriver.id],
+    ['driver-items', 'list', firstDriver.id],
+    ['guardrails', 'list'],
+    ['guardrails', 'margin-floors'],
+    ['customer-deals', 'availability'],
+    ['price-files', 'availability'],
+    ['leakage-checks', 'availability'],
+    ['impact-simulations', 'availability'],
+    ['pricing-simulators', 'list'],
+    ['alert-rules', 'list'],
+    ['alerts', 'list'],
+    ['organizations', 'list'],
+    ['organizations', 'role'],
+    ['environments', 'list'],
+    ['lookup-analytics', 'summary'],
+    ['lookup-analytics', 'events'],
+    ['lookup-analytics', 'top-combinations', '--period', 'Last7Days'],
+    ['lookup-analytics', 'daily', '--from', '2026-12-01', '--to', today],
+    ['lookup-analytics', 'hourly', '--from', today, '--to', today],
+    ['lookup-analytics', 'monthly-usage', '--months', '3'],
+    ['lookup-analytics', 'guardrail-hits', '--from', '2026-12-01', '--to', today],
+    ['lookup-analytics', 'failures', '--from', '2026-12-01', '--to', today],
+    ['lookup-analytics', 'no-price', '--from', '2026-12-01', '--to', today],
+    ['api', 'GET', '/api/v1/identity/me'],
+  ];
+  const failures = (await Promise.all(commands.map(async (args) => ({ args, result: await grula(...args) })))).filter(({ result }) => result.exitCode !== 0);
+  assert.deepEqual(failures, []);
+});
+
+test('a Price List from creation to deletion', async () => {
+  const [listDriver] = (await succeed<Page<Item & { driverId: string }>>('price-list-drivers', 'list')).items;
+  assert.ok(listDriver, 'The local Environment needs a Price List driver');
+  const driver = await succeed<Item>('drivers', 'get', listDriver.driverId);
+
+  const itemId = await succeed<string>('driver-items', 'create', '--driver-id', driver.id, '--name', marker, '--value', marker, '--yes');
+  const prices = (amount: number): unknown => ({
+    pricingPolicyDriverItems: [{ pricingPolicyDriverId: listDriver.id, driverItemId: itemId }],
+    pricingPolicyPrices: [{ amount: { amount, currencyThreeLetterCode: 'EUR' }, validFrom: '2026-01-01T00:00:00Z', validTo: null }],
+  });
+
+  const refused = await grula('price-lists', 'create', '--file', writeJson('list.json', prices(10.5)));
+  assert.equal(refused.exitCode, 8);
+
+  const listId = await succeed<string>('price-lists', 'create', '--file', writeJson('list.json', prices(10.5)), '--yes');
+  const lookup = ['prices', 'get', '--driver', `${driver.name}=${marker}`, '--currency', 'EUR', '--date', today];
+  assert.notEqual((await succeed<{ amount: unknown }>(...lookup)).amount, null);
+
+  const { version } = await succeed<{ version: string }>('price-lists', 'get', listId);
+  await succeed('price-lists', 'update', listId, '--file', writeJson('list.json', prices(11)), '--version', version, '--yes');
+  const stale = await grula('price-lists', 'update', listId, '--file', writeJson('list.json', prices(12)), '--version', version, '--yes');
+  assert.equal(stale.exitCode, 6, JSON.stringify(stale.error));
+
+  await succeed('price-lists', 'delete', listId, '--yes');
+  const item = await succeed<{ version: string }>('driver-items', 'get', itemId);
+  await succeed('driver-items', 'delete', itemId, '--version', item.version, '--yes');
+});
+
+test('a draft Price Release', async (context) => {
+  const availability = await grula('price-releases', 'availability');
+
+  if (availability.exitCode !== 0 || !(JSON.parse(availability.output) as { enabled: boolean }).enabled) {
+    context.skip('Price Releases are not available on this API');
+    return;
+  }
+
+  const id = await succeed<string>('price-releases', 'create', '--name', marker, '--effective-date', nextYear);
+  await succeed('price-releases', 'edit', id, '--name', `${marker} edited`, '--effective-date', nextYear);
+  const release = await succeed<{ name: string; status: string; version: string }>('price-releases', 'get', id);
+  assert.equal(release.name, `${marker} edited`);
+  assert.equal(release.status, 'Draft');
+
+  const approval = await grula('price-releases', 'approve', id, '--version', release.version);
+  assert.notEqual(approval.exitCode, 0);
+
+  await succeed('price-releases', 'list', '--status', 'Draft');
+  await succeed('price-releases', 'delete', id);
+  assert.equal((await grula('price-releases', 'get', id)).error?.code, 'not_found');
+});
+
+test('failures', async () => {
+  const missing = '99999999-9999-4999-8999-999999999999';
+  assert.equal((await grula('price-lists', 'get', missing)).exitCode, 5);
+  assert.equal((await grula('pricing-version', 'get', '--environment', missing)).exitCode, 4);
+});
