@@ -10,7 +10,7 @@ import { getOutputFormat, writeValue } from './output.ts';
 import type { Runtime } from './runtime.ts';
 import { Session } from './session.ts';
 import { getOperation, getValueType, type JsonSchema } from './spec.ts';
-import { findProblems, isDate } from './validation.ts';
+import { findProblems, includeWholeEndDays, isDate, isEndDate, toEndOfDay } from './validation.ts';
 
 const defaultPageSize = 50;
 const maxPageSize = 100;
@@ -19,6 +19,7 @@ type Body = Record<string, unknown>;
 
 interface Page {
   items: unknown[];
+  noOfPages: number;
   hasNextPage: boolean;
   [field: string]: unknown;
 }
@@ -43,14 +44,15 @@ export function getOptionTypes(definition: CommandDefinition, shape: CommandShap
   };
 }
 
-function convertText(text: string, schema: JsonSchema): unknown {
+function convertText(text: string, schema: JsonSchema, property = ''): unknown {
   const type = getValueType(schema);
 
   if (type === 'number' || type === 'integer') {
     return text.trim() === '' ? Number.NaN : Number(text);
   }
 
-  return schema.format === 'date-time' && isDate(text) ? `${text}T00:00:00Z` : text;
+  if (schema.format !== 'date-time' || !isDate(text)) return text;
+  return isEndDate(property) ? toEndOfDay(text) : `${text}T00:00:00Z`;
 }
 
 function readOption(option: CommandOption, values: OptionValues): unknown {
@@ -60,7 +62,7 @@ function readOption(option: CommandOption, values: OptionValues): unknown {
     return value.map((item) => convertText(String(item), option.schema.items ?? {}));
   }
 
-  return typeof value === 'string' ? convertText(value, option.schema) : value;
+  return typeof value === 'string' ? convertText(value, option.schema, option.property) : value;
 }
 
 function requireValid(problems: Record<string, string>, commandName: string, message: string): void {
@@ -143,7 +145,7 @@ async function buildBody(
 
   const file = getText(values, 'file');
   const csvFile = getText(values, 'csv-file');
-  const body: Body = file ? await reader.readJsonObject(file, '--file') : {};
+  const body = file ? (includeWholeEndDays(await reader.readJsonObject(file, '--file')) as Body) : {};
 
   if (csvFile) {
     body.csv = await reader.readText(csvFile, '--csv-file');
@@ -221,15 +223,31 @@ async function explainNotFound(error: unknown, definition: CommandDefinition, se
     : error;
 }
 
-async function sendAllPages(session: Session, request: ApiRequest): Promise<Page> {
+function readPage({ bytes }: ApiResponse): Page {
+  return JSON.parse(bytes.toString('utf8')) as Page;
+}
+
+async function sendPage(session: Session, request: ApiRequest, definition: CommandDefinition, page: number, pageSize: number): Promise<ApiResponse> {
+  const pageIndex = definition.countsPagesFromZero ? page - 1 : page;
+  const response = await session.client.send({
+    ...request,
+    query: [...(request.query ?? []), ['pageIndex', String(pageIndex)], ['itemsPerPage', String(pageSize)]],
+  });
+
+  if (!definition.countsPagesFromZero) {
+    return response;
+  }
+
+  const result = readPage(response);
+  const countedFromOne = { ...result, pageIndex: page, hasNextPage: page < result.noOfPages, hasPreviousPage: page > 1 };
+  return { ...response, bytes: Buffer.from(JSON.stringify(countedFromOne)) };
+}
+
+async function sendAllPages(session: Session, request: ApiRequest, definition: CommandDefinition): Promise<Page> {
   const items: unknown[] = [];
 
   for (let page = 1; ; page++) {
-    const response = await session.client.send({
-      ...request,
-      query: [...(request.query ?? []), ['pageIndex', String(page)], ['itemsPerPage', String(maxPageSize)]],
-    });
-    const result = JSON.parse(response.bytes.toString('utf8')) as Page;
+    const result = readPage(await sendPage(session, request, definition, page, maxPageSize));
     items.push(...result.items);
 
     if (!result.hasNextPage) {
@@ -366,15 +384,11 @@ export async function runCommand(definition: CommandDefinition, args: string[], 
     }
 
     if (values.all) {
-      writeValue(runtime, await sendAllPages(session, request), getOutputFormat(values));
+      writeValue(runtime, await sendAllPages(session, request, definition), getOutputFormat(values));
       return;
     }
 
-    if (shape.isPaged) {
-      query.push(['pageIndex', String(page)], ['itemsPerPage', String(pageSize)]);
-    }
-
-    const response = await session.client.send(request);
+    const response = shape.isPaged ? await sendPage(session, request, definition, page, pageSize) : await session.client.send(request);
     const saveTo = getText(values, 'save-to');
 
     if (saveTo) {

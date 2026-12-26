@@ -1,6 +1,7 @@
 import { type CommandOption, type CommandShape, getShape } from './command-shape.ts';
 import { type CommandDefinition, commands, type Effect } from './commands.ts';
 import { getValueType } from './spec.ts';
+import { isEndDate } from './validation.ts';
 
 export interface BuiltInHelp {
   name: string;
@@ -51,6 +52,7 @@ function getOptionRows(definition: CommandDefinition, shape: CommandShape): [str
       ...(getValueType(option.schema) === 'array' ? ['can be repeated'] : []),
       ...(getValueType(option.schema) === 'boolean' ? [`or --no-${option.flag}`] : []),
       ...(option.property === 'version' ? [definition.fetchesReleaseVersion ? 'the current version if left out' : 'from the get command'] : []),
+      ...(isEndDate(option.property) ? ['a date without a time includes that whole day (UTC)'] : []),
       ...(option.property === 'pricingVersion' ? ['from the preview'] : []),
     ];
     return [`--${option.flag} ${describeValue(option)}`.trim(), notes.join(', ')];

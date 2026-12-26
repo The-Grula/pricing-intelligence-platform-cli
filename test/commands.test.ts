@@ -13,6 +13,14 @@ test('every API operation has one command or a reason not to', () => {
   assert.deepEqual(covered.toSorted(), operationIds.toSorted());
 });
 
+test('exactly the paged lookup analytics count pages from 0', () => {
+  const paged = commands.filter((definition) => getShape(definition).isPaged);
+  assert.deepEqual(
+    commands.filter(({ countsPagesFromZero }) => countsPagesFromZero),
+    paged.filter(({ name }) => name.startsWith('lookup-analytics ')),
+  );
+});
+
 test('command names are unique', () => {
   const names = [...commands, ...builtIns].map(({ name }) => name);
   assert.equal(new Set(names).size, names.length);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { environmentId, FakeApi, itemId, organizationId, page, token } from './fake-api.ts';
+import { environmentId, FakeApi, type FakeResponse, itemId, organizationId, page, token } from './fake-api.ts';
 
 let api: FakeApi;
 
@@ -134,6 +134,83 @@ test('--all fetches every page', async () => {
   const result = await api.run(['drivers', 'list', '--all']);
   assert.deepEqual((result.json as { items: unknown[] }).items, [{ id: 1 }, { id: 2 }, { id: 3 }]);
   assert.deepEqual(api.requests.map(({ query }) => query.get('pageIndex')), ['1', '2']);
+});
+
+const lookupLists = {
+  events: '/api/v1/analytics/price-lookups/events',
+  'top-combinations': '/api/v1/analytics/price-lookups/top-driver-combinations',
+  'no-price': '/api/v1/analytics/price-lookups/null-price-drivers',
+};
+const lookupListOptions: Record<string, string[]> = {
+  'top-combinations': ['--period', 'Last7Days'],
+  'no-price': ['--from', '2026-12-01', '--to', '2026-12-31'],
+};
+
+function lookupPage({ query }: { query: URLSearchParams }): FakeResponse {
+  const all = [1, 2, 3].map((id) => ({ id }));
+  const pageIndex = Number(query.get('pageIndex'));
+  const itemsPerPage = query.get('itemsPerPage') === '100' ? 2 : Number(query.get('itemsPerPage'));
+  const noOfPages = Math.ceil(all.length / itemsPerPage);
+  const items = all.slice(pageIndex * itemsPerPage, (pageIndex + 1) * itemsPerPage);
+  return { body: { items, total: 3, pageIndex, itemsPerPage, noOfPages, hasNextPage: pageIndex < noOfPages, hasPreviousPage: pageIndex > 1 } };
+}
+
+test('lookup analytics lists start at page 1, although the API counts from 0', async () => {
+  for (const [name, path] of Object.entries(lookupLists)) {
+    api.on(`GET ${path}`, lookupPage);
+    const list = ['lookup-analytics', name, ...(lookupListOptions[name] ?? [])];
+
+    const first = (await api.run([...list, '--page-size', '2'])).json as Record<string, unknown>;
+    assert.deepEqual(first, { items: [{ id: 1 }, { id: 2 }], total: 3, pageIndex: 1, itemsPerPage: 2, noOfPages: 2, hasNextPage: true, hasPreviousPage: false });
+
+    const second = (await api.run([...list, '--page-size', '2', '--page', '2'])).json as Record<string, unknown>;
+    assert.deepEqual(second, { items: [{ id: 3 }], total: 3, pageIndex: 2, itemsPerPage: 2, noOfPages: 2, hasNextPage: false, hasPreviousPage: true });
+
+    api.requests.length = 0;
+    const all = (await api.run([...list, '--all'])).json as { items: unknown };
+    assert.deepEqual(all.items, [{ id: 1 }, { id: 2 }, { id: 3 }]);
+    assert.deepEqual(api.requests.map(({ query }) => query.get('pageIndex')), ['0', '1']);
+  }
+});
+
+test('--to includes the whole last day', async () => {
+  api.on(`GET ${lookupLists['no-price']}`, lookupPage);
+  await api.run(['lookup-analytics', 'no-price', '--from', '2026-12-31', '--to', '2026-12-31']);
+  assert.equal(api.requests[0]?.query.get('fromDate'), '2026-12-31T00:00:00Z');
+  assert.equal(api.requests[0]?.query.get('toDate'), '2026-12-31T23:59:59.999Z');
+
+  await api.run(['lookup-analytics', 'no-price', '--from', '2026-12-31', '--to', '2026-12-31T12:00:00Z']);
+  assert.equal(api.requests[1]?.query.get('toDate'), '2026-12-31T12:00:00Z');
+});
+
+test('an end date without a time includes the whole day, as an option and in a file', async () => {
+  const end = '2027-06-30T23:59:59.999Z';
+  api
+    .on('POST /api/v1/pricing-policies/mass-update', { body: {} })
+    .on('POST /api/v1/pricing-policies/mass-update/preview', { body: [] })
+    .on(`POST /api/v1/price-releases/${itemId}/mass-update`, { body: {} })
+    .on(`PUT /api/v1/price-releases/${itemId}/price-lists`, { body: itemId });
+  const terms = ['--adjustment-type', 'Percentage', '--adjustment-value', '3', '--price-list-id', itemId];
+  const live = [...terms, '--new-valid-from', '2027-06-30', '--new-valid-to', '2027-06-30'];
+  const price = { currencyThreeLetterCode: 'EUR', amount: 10 };
+  const file = writeJson('list.json', { driverItems: [], prices: [{ ...price, validTo: '2027-06-30' }, { ...price, validTo: '2027-06-30T12:00:00Z' }, { ...price, validTo: null }] });
+  const runs = [
+    ['price-lists', 'mass-update', ...live, '--file', writeJson('versions.json', { versions: { [itemId]: 'v1' } }), '--yes'],
+    ['price-lists', 'preview-mass-update', ...live],
+    ['price-releases', 'mass-update', itemId, ...terms, '--valid-to', '2027-06-30'],
+    ['price-releases', 'mass-update', itemId, ...terms, '--file', writeJson('terms.json', { validTo: '2027-06-30' })],
+    ['price-releases', 'save-price-list', itemId, '--file', file],
+  ];
+
+  for (const args of runs) {
+    const result = await api.run(args);
+    assert.equal(result.exitCode, 0, JSON.stringify(result.error));
+  }
+
+  const [update, preview, option, fromFile, saved] = api.requests.map(({ body }) => body as Record<string, unknown>);
+  assert.equal(update?.newValidFrom, '2027-06-30T00:00:00Z');
+  assert.deepEqual([update?.newValidTo, preview?.newValidTo, option?.validTo, fromFile?.validTo], [end, end, end, end]);
+  assert.deepEqual((saved?.prices as { validTo: unknown }[]).map(({ validTo }) => validTo), [end, '2027-06-30T12:00:00Z', null]);
 });
 
 test('exports a Price File to stdout or a file, byte for byte', async () => {

@@ -55,6 +55,8 @@ grula price-releases submit <id>
 - `grula schema <command>` prints the JSON Schema of its `--file`.
 - `grula api GET /api/v1/drivers --query environmentId=<id> ...` reaches paths that have no command yet.
 
+An end date without a time, such as `--to 2026-12-31` or `"validTo": "2026-12-31"` in a file, includes that whole day in UTC. Any other date without a time means the start of the day.
+
 Every price lookup is recorded in your Organization's lookup analytics.
 
 ## Changing live prices
@@ -65,7 +67,7 @@ Both prevent accidents. Neither replaces a token with the right Role, because an
 
 ## Output and exit codes
 
-The API's JSON goes to stdout unchanged. An error is one JSON object on stderr:
+The API's JSON goes to stdout unchanged, with one exception: the API counts the pages of lookup analytics lists from 0, and the commands count them from 1 like all others. An error is one JSON object on stderr:
 
 ```json
 {"error":{"code":"conflict","message":"...","retryable":false,"status":409,"hint":"..."}}

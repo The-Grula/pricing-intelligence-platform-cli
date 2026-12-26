@@ -12,6 +12,26 @@ export function isDate(value: string): boolean {
   return datePattern.test(value) && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
+export function isEndDate(property: string): boolean {
+  return ['toDate', 'validTo', 'newValidTo'].includes(property);
+}
+
+export function toEndOfDay(date: string): string {
+  return `${date}T23:59:59.999Z`;
+}
+
+export function includeWholeEndDays(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(includeWholeEndDays);
+  if (!isPlainObject(value)) return value;
+
+  return Object.fromEntries(
+    Object.entries(value).map(([property, field]) => [
+      property,
+      isEndDate(property) && typeof field === 'string' && isDate(field) ? toEndOfDay(field) : includeWholeEndDays(field),
+    ]),
+  );
+}
+
 function isDateTime(value: string): boolean {
   const day = value.slice(0, 10);
   return isDate(day) && (value.length === 10 || (value[10] === 'T' && !Number.isNaN(Date.parse(value))));

@@ -12,6 +12,7 @@ export interface CommandDefinition {
   feature?: Feature;
   fetchesReleaseVersion?: true;
   returnsSecret?: true;
+  countsPagesFromZero?: true;
   example?: string;
 }
 
@@ -153,14 +154,20 @@ export const commands: CommandDefinition[] = [
   }),
 
   read('lookup-analytics summary', 'GetPriceLookupSummary', 'Summarize the price lookups of the last 3 months.'),
-  read('lookup-analytics events', 'GetPriceLookupEvents', 'List recorded price lookups.'),
-  read('lookup-analytics top-combinations', 'GetTopDriverCombinations', 'List the driver values looked up most often.', { example: '--period Last7Days' }),
+  read('lookup-analytics events', 'GetPriceLookupEvents', 'List recorded price lookups.', { countsPagesFromZero: true }),
+  read('lookup-analytics top-combinations', 'GetTopDriverCombinations', 'List the driver values looked up most often.', {
+    example: '--period Last7Days',
+    countsPagesFromZero: true,
+  }),
   read('lookup-analytics daily', 'GetDailyStats', 'Get price lookup statistics per day.', { example: '--from 2026-12-01 --to 2026-12-31' }),
   read('lookup-analytics hourly', 'GetHourlyStats', 'Get price lookup statistics per hour.', { example: '--from 2026-12-30 --to 2026-12-31' }),
   read('lookup-analytics monthly-usage', 'GetMonthlyUsage', 'Get the number of price lookups per month.', { example: '--months 3' }),
   read('lookup-analytics guardrail-hits', 'GetGuardrailStats', 'Get how often guardrails changed a price, per day.', { example: '--from 2026-12-01 --to 2026-12-31' }),
   read('lookup-analytics failures', 'GetFailureStats', 'Get price lookups that failed or found no price, per day.', { example: '--from 2026-12-01 --to 2026-12-31' }),
-  read('lookup-analytics no-price', 'GetNullPriceDriverCombinations', 'List the driver values for which no price was found.', { example: '--from 2026-12-01 --to 2026-12-31' }),
+  read('lookup-analytics no-price', 'GetNullPriceDriverCombinations', 'List the driver values for which no price was found.', {
+    example: '--from 2026-12-01 --to 2026-12-31',
+    countsPagesFromZero: true,
+  }),
 
   read('alert-rules list', 'GetAlertRules', 'List alert rules.'),
   read('alert-rules get', 'GetAlertRule', 'Get an alert rule.'),

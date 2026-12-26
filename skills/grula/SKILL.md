@@ -51,6 +51,8 @@ Commands that change live prices send nothing without `--yes`. They exit with co
 
 To import a Price File, run `grula price-files preview` first. Fix every problem it lists, then pass its `pricingVersion` to `grula price-files import`.
 
+An end date without a time, such as `--valid-to 2027-06-30`, includes that whole day in UTC. Other dates mean the start of the day.
+
 To update an item, get it first and send its `version` back. An update replaces the whole item, so keep the fields you don't want to change.
 
 ## When something fails
