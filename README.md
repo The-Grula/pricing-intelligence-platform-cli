@@ -1,6 +1,6 @@
 # Grula command line
 
-`grula` works with the [Grula Pricing Intelligence Platform](https://api.grula.net) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases and check the impact of a change.
+`grula` works with the [Grula Pricing Intelligence Platform](https://api.grula.net) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices and check the impact of a change.
 
 It needs Node.js 22 or newer.
 
@@ -49,6 +49,16 @@ grula price-files export --valid-on 2026-12-31 --save-to prices.csv
 
 grula price-releases create --name "January prices" --effective-date 2027-01-01
 grula price-releases submit <id>
+```
+
+A Price Test records a lookup and the net unit price it must return. Price Releases that change such a price can't be approved until the difference is fixed or accepted:
+
+```sh
+echo '{"expectedPrices":[{"validFrom":"2027-01-01","netPrice":95.50}]}' > expected-prices.json
+grula price-tests create --driver Product=ABC --driver "Client=ACME GmbH" --currency EUR --reason "Contract 2027" --file expected-prices.json
+
+grula price-tests list                       # against live prices
+grula price-releases get-price-tests <id>    # against a Price Release
 ```
 
 - `grula commands` lists every command as JSON.

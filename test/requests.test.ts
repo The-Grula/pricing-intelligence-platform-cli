@@ -227,6 +227,39 @@ test('exports a Price File to stdout or a file, byte for byte', async () => {
   assert.deepEqual(api.requests.at(-1)?.body, { csv: 'Product;Price\nA;1', effectiveFrom: '2027-01-01T00:00:00Z', environmentId });
 });
 
+test('creates a Price Test from options and a file of Expected Prices', async () => {
+  api.on('POST /api/v1/price-tests', { status: 201, body: itemId });
+  const expectedPrices = [{ validFrom: '2027-01-01', netPrice: 95.5 }];
+  const file = writeJson('expected.json', { expectedPrices });
+  const result = await api.run(['price-tests', 'create', '--driver', 'Product=ABC', '--currency', 'EUR', '--reason', 'Contract', '--file', file]);
+  assert.equal(result.exitCode, 0, JSON.stringify(result.error));
+  assert.deepEqual(api.requests[0]?.body, {
+    expectedPrices,
+    currencyThreeLetterCode: 'EUR',
+    reason: 'Contract',
+    priceDrivers: [{ name: 'Product', value: 'ABC' }],
+    environmentId,
+  });
+});
+
+test('exports Price Tests to a file that can be imported again', async () => {
+  const csv = '\uFEFFProduct,currency,expectedNetPrice\nABC,EUR,95.50';
+  api
+    .on('GET /api/v1/price-tests/export', { text: csv, headers: { 'Content-Type': 'text/csv; charset=utf-8' } })
+    .on('POST /api/v1/price-tests/import', { body: { newTestCount: 0, changedTestCount: 0 } });
+  const file = join(api.folder, 'tests.csv');
+  assert.equal((await api.run(['price-tests', 'export', '--save-to', file])).exitCode, 0);
+  assert.equal((await api.run(['price-tests', 'import', '--csv-file', file])).exitCode, 0);
+  assert.deepEqual(api.requests[1]?.body, { csv: csv.slice(1), environmentId });
+});
+
+test('says when Price Tests are switched off', async () => {
+  api.on('GET /api/v1/price-tests', { status: 404 }).on('GET /api/v1/price-tests/availability', { body: { enabled: false } });
+  const result = await api.run(['price-tests', 'list']);
+  assert.equal(result.exitCode, 5);
+  assert.equal(result.error?.code, 'feature_off');
+});
+
 test('refuses a CSV that is not UTF-8', async () => {
   const file = join(api.folder, 'latin.csv');
   writeFileSync(file, Buffer.from([0x4b, 0xfc, 0x63, 0x68, 0x65]));

@@ -52,6 +52,7 @@ test('only GET requests and requests that store nothing count as reads', () => {
       'price-lists preview-mass-update',
       'price-files preview',
       'price-releases preview-import',
+      'price-tests preview-import',
       'leakage-checks run',
       'impact-simulations run',
       'lookup-simulations run',

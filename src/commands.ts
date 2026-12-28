@@ -2,7 +2,7 @@ import type { OperationId } from './spec.ts';
 
 export type Effect = 'read' | 'change' | 'live-change';
 
-export type Feature = 'price-releases' | 'price-files' | 'customer-deals' | 'leakage-checks' | 'impact-simulations';
+export type Feature = 'price-releases' | 'price-tests' | 'price-files' | 'customer-deals' | 'leakage-checks' | 'impact-simulations';
 
 export interface CommandDefinition {
   name: string;
@@ -30,6 +30,7 @@ function liveChange(name: string, operation: OperationId, summary: string, more:
 
 const releases = { feature: 'price-releases' } as const;
 const releaseDraft = { ...releases, fetchesReleaseVersion: true } as const;
+const priceTests = { feature: 'price-tests' } as const;
 const priceFiles = { feature: 'price-files' } as const;
 const deals = { feature: 'customer-deals' } as const;
 const simulations = { feature: 'impact-simulations' } as const;
@@ -134,8 +135,36 @@ export const commands: CommandDefinition[] = [
   change('price-releases return', 'ReturnPriceRelease', 'Send a Price Release back to draft, with a comment on what to change.', releaseDraft),
   change('price-releases approve', 'ApprovePriceRelease', 'Approve the version of a Price Release that you reviewed. Nothing goes live yet.', releases),
   liveChange('price-releases publish', 'PublishPriceRelease', 'Publish the version of an approved Price Release that you reviewed. Its prices apply from the Effective Date.', releases),
+  read('price-releases get-price-tests', 'GetPriceReleaseTests', 'Run all Price Tests against a Price Release, and list the prices that differ. A published one shows the result it was published with.', priceTests),
+  change('price-releases accept-differences', 'AcceptPriceDifferences', 'Declare prices right that differ from what Price Tests expect. Publishing makes them the Expected Prices.', {
+    ...priceTests,
+    example: '<release-id> --version <version> --reason "Agreed with the client" --file differences.json',
+  }),
+  change('price-releases withdraw-acceptance', 'WithdrawAcceptance', 'Take back the acceptance of one difference.', { ...priceTests, fetchesReleaseVersion: true }),
   read('price-releases preview-undo', 'PreviewPriceReleaseUndo', 'Show what undoing a published Price Release would do, and the Pricing Version the undo needs.', releases),
   liveChange('price-releases undo', 'UndoPriceRelease', 'Undo a published Price Release. Prices changed since publishing stay as they are.', releases),
+
+  read('price-tests availability', 'GetPriceTestAvailability', 'Say whether Price Tests are switched on.'),
+  read('price-tests list', 'GetPriceTests', 'Run all Price Tests against the live prices of this moment, and list them with the result.', priceTests),
+  read('price-tests get', 'GetPriceTest', 'Get a Price Test with all its Expected Prices and its version.', priceTests),
+  change('price-tests create', 'CreatePriceTest', 'Create a Price Test: a lookup and the net unit price it must return from a day on.', {
+    ...priceTests,
+    example: '--driver Product=ABC --driver Client="ACME GmbH" --currency EUR --reason "Contract 2027" --file expected-prices.json',
+  }),
+  change('price-tests update', 'UpdatePriceTest', "Replace the reason and all Expected Prices of a Price Test. What it looks up can't change.", {
+    ...priceTests,
+    example: '<id> --version <version> --reason "Contract 2027" --file expected-prices.json',
+  }),
+  change('price-tests delete', 'DeletePriceTest', 'Delete a Price Test.', priceTests),
+  read('price-tests export', 'ExportPriceTests', 'Export all Price Tests as CSV, with one row per Expected Price.', { ...priceTests, example: '--save-to price-tests.csv' }),
+  read('price-tests preview-import', 'PreviewPriceTestFile', 'Show how many Price Tests a CSV file would add or change, and every problem in it. Nothing is stored.', {
+    ...priceTests,
+    example: '--csv-file price-tests.csv',
+  }),
+  change('price-tests import', 'ImportPriceTests', 'Import Price Tests from a CSV file: all of them or none. Tests that are not in the file stay as they are.', {
+    ...priceTests,
+    example: '--csv-file price-tests.csv',
+  }),
 
   read('pricing-simulators list', 'GetPricingSimulators', 'List pricing simulators.'),
   change('pricing-simulator-items create', 'CreatePricingSimulatorItem', 'Add an item to the pricing simulator.'),
@@ -210,6 +239,7 @@ export const signInPageOperations: OperationId[] = ['ProvisionUser', 'GetSignInO
 
 export const availabilityOperations: Record<Feature, OperationId> = {
   'price-releases': 'GetPriceReleaseAvailability',
+  'price-tests': 'GetPriceTestAvailability',
   'price-files': 'GetPriceFileAvailability',
   'customer-deals': 'GetCustomerDealAvailability',
   'leakage-checks': 'GetLeakageCheckAvailability',

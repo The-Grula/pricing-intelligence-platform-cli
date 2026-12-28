@@ -31,7 +31,7 @@ test('the shown request leaves out the content of a Price File', async () => {
 
 test('exactly the commands that change live prices ask for --yes', () => {
   const others = commands.filter(({ effect }) => effect === 'change').map(({ name }) => name.split(' ')[0]);
-  assert.deepEqual([...new Set(others)], ['price-releases', 'pricing-simulator-items', 'alert-rules', 'webhook-endpoints']);
+  assert.deepEqual([...new Set(others)], ['price-releases', 'price-tests', 'pricing-simulator-items', 'alert-rules', 'webhook-endpoints']);
   const liveReleaseSteps = commands.filter(({ name, effect }) => name.startsWith('price-releases') && effect === 'live-change');
   assert.deepEqual(liveReleaseSteps.map(({ name }) => name), ['price-releases publish', 'price-releases undo']);
 });
@@ -67,6 +67,31 @@ test('approving, publishing and undoing need the version that was reviewed', asy
   api.on(`POST /api/v1/price-releases/${itemId}/approve`, { body: itemId });
   assert.equal((await api.run(['price-releases', 'approve', itemId, '--version', 'AAA='])).exitCode, 0);
   assert.deepEqual(api.requests[0]?.body, { version: 'AAA=', environmentId });
+});
+
+test('accepting differences needs the version that was reviewed', async () => {
+  const path = `/api/v1/price-releases/${itemId}/price-tests/accept`;
+  api.on(`POST ${path}`, { body: itemId });
+  const file = join(api.folder, 'differences.json');
+  const differences = [{ priceTestId: itemId, from: '2027-01-01', to: '2027-06-30', expectedNetPrice: 95.5, proposedNetPrice: 99 }];
+  writeFileSync(file, JSON.stringify({ differences }));
+  const args = ['price-releases', 'accept-differences', itemId, '--reason', 'Agreed', '--file', file];
+
+  const refused = await api.run(args);
+  assert.equal(refused.exitCode, 2);
+  assert.ok('--version (version)' in (refused.error?.fields as object));
+  assert.equal(api.requests.length, 0);
+
+  assert.equal((await api.run([...args, '--version', 'AAA='])).exitCode, 0);
+  assert.deepEqual(api.requests[0]?.body, { version: 'AAA=', reason: 'Agreed', differences, environmentId });
+});
+
+test('withdrawing an acceptance fetches the current version', async () => {
+  const path = `/api/v1/price-releases/${itemId}`;
+  api.on(`GET ${path}`, { body: { version: 'AA+/=' } }).on(`DELETE ${path}/price-tests/accept`, { body: itemId });
+  const result = await api.run(['price-releases', 'withdraw-acceptance', itemId, '--price-test-id', itemId, '--from', '2027-01-01']);
+  assert.equal(result.exitCode, 0, JSON.stringify(result.error));
+  assert.deepEqual(Object.fromEntries(api.requests[1]?.query ?? []), { priceTestId: itemId, from: '2027-01-01', environmentId, version: 'AA+/=' });
 });
 
 test('draft steps fetch the current version themselves', async () => {

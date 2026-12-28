@@ -1,6 +1,6 @@
 ---
 name: grula
-description: Look up, analyse and change B2B prices in the Grula Pricing Intelligence Platform with the grula command line. Use for price lookups, Price Lists, Price Adjustments, Customer Deals, Price Releases, Price Files and margin or impact checks in Grula.
+description: Look up, analyse and change B2B prices in the Grula Pricing Intelligence Platform with the grula command line. Use for price lookups, Price Lists, Price Adjustments, Customer Deals, Price Releases, Price Tests, Price Files and margin or impact checks in Grula.
 ---
 
 # Grula command line
@@ -22,6 +22,7 @@ Find commands with `grula commands`, options with `grula <command> --help`, and 
 - **Price Adjustment**: a discount or fee on top of a Price List's price.
 - **Customer Deal**: an agreed net price that replaces the Price List and all Price Adjustments.
 - **Price Release**: a set of price changes that is reviewed, published and undone as one.
+- **Price Test**: a lookup whose price the Organization has agreed on. Its **Expected Price** is the net unit price the lookup must return.
 
 ## Look up prices
 
@@ -46,6 +47,16 @@ grula price-releases submit <id>
 ```
 
 Then tell the person that it waits for review. Approve, publish or undo only when they ask for exactly that. These steps need `--version` from the `grula price-releases get` you showed them.
+
+If Price Tests are switched on (`grula price-tests availability`), run them before you submit:
+
+```sh
+grula price-releases get-price-tests <id>
+```
+
+A difference with the status `Open` stops the Price Release from being approved and published. Show it to the person. Never accept a difference, or change or delete a Price Test, just to get a Price Release through. Do it only when they ask for exactly that. To accept, copy `priceTestId`, `from`, `to`, `expectedNetPrice` and `proposedNetPrice` of the differences they agreed to into a file, and pass it to `grula price-releases accept-differences` with the `--version` they saw.
+
+Price Tests don't hold up changes made directly to live prices. After such a change, check with `grula price-tests list`.
 
 Commands that change live prices send nothing without `--yes`. They exit with code 8 and show the request instead. Show it to the person, and add `--yes` only after they agree.
 

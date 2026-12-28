@@ -1,5 +1,5 @@
 import type { CommandDefinition } from './commands.ts';
-import { getOperation, getValueType, isNullable, type JsonSchema, type Operation, type Parameter } from './spec.ts';
+import { getOperation, getValueType, isNullable, type JsonSchema, type Operation, type OperationId, type Parameter } from './spec.ts';
 
 export interface CommandOption {
   flag: string;
@@ -43,6 +43,7 @@ const flagNames: Record<string, string> = {
 };
 
 const pagingParameters = ['pageIndex', 'itemsPerPage'];
+const csvExports: OperationId[] = ['ExportPriceFile', 'ExportPriceTests'];
 const categoryIdField = 'priceAdjustmentPolicyCategoryId';
 
 export function toFlag(property: string): string {
@@ -104,7 +105,7 @@ export function getShape(definition: CommandDefinition): CommandShape {
     acceptsCsv: bodyFields.some(([name]) => name === 'csv'),
     takesDrivers,
     isPaged: queryParameters.some(({ name }) => name === 'pageIndex'),
-    isCsvExport: definition.operation === 'ExportPriceFile',
+    isCsvExport: csvExports.includes(definition.operation),
     organizationInPath: pathParameters.some(({ name }) => name === 'organizationId'),
     ...(categoryFieldFromPath && { categoryFieldFromPath }),
     ...(environmentIn && { environmentIn }),

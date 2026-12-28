@@ -88,6 +88,7 @@ test('reads', async () => {
     ['guardrails', 'margin-floors'],
     ['customer-deals', 'availability'],
     ['price-files', 'availability'],
+    ['price-tests', 'availability'],
     ['leakage-checks', 'availability'],
     ['impact-simulations', 'availability'],
     ['pricing-simulators', 'list'],
@@ -159,6 +160,63 @@ test('a draft Price Release', async (context) => {
   await succeed('price-releases', 'list', '--status', 'Draft');
   await succeed('price-releases', 'delete', id);
   assert.equal((await grula('price-releases', 'get', id)).error?.code, 'not_found');
+});
+
+test('a Price Test, and a Price Release that differs from it', async (context) => {
+  if (!(await succeed<{ enabled: boolean }>('price-tests', 'availability')).enabled) {
+    context.skip('Price Tests are not available on this API');
+    return;
+  }
+
+  const [listDriver] = (await succeed<Page<Item & { driverId: string }>>('price-list-drivers', 'list')).items;
+  assert.ok(listDriver, 'The local Environment needs a Price List driver');
+  const driver = await succeed<Item>('drivers', 'get', listDriver.driverId);
+  const value = `${marker}-test`;
+  const itemId = await succeed<string>('driver-items', 'create', '--driver-id', driver.id, '--name', value, '--value', value, '--yes');
+  const list = {
+    pricingPolicyDriverItems: [{ pricingPolicyDriverId: listDriver.id, driverItemId: itemId }],
+    pricingPolicyPrices: [{ amount: { amount: 10.5, currencyThreeLetterCode: 'EUR' }, validFrom: '2026-01-01T00:00:00Z', validTo: null }],
+  };
+  const listId = await succeed<string>('price-lists', 'create', '--file', writeJson('tested-list.json', list), '--yes');
+  const { amount } = await succeed<{ amount: { amount: number } }>('prices', 'get', '--driver', `${driver.name}=${value}`, '--currency', 'EUR', '--date', today);
+
+  const expected = writeJson('expected.json', { expectedPrices: [{ validFrom: today, netPrice: amount.amount }] });
+  const testId = await succeed<string>('price-tests', 'create', '--driver', `${driver.name}=${value}`, '--currency', 'EUR', '--reason', marker, '--file', expected);
+  const { items } = await succeed<{ items: { id: string; status: string }[] }>('price-tests', 'list');
+  assert.equal(items.find(({ id }) => id === testId)?.status, 'Passed');
+
+  const { version } = await succeed<{ version: string }>('price-tests', 'get', testId);
+  await succeed('price-tests', 'update', testId, '--reason', `${marker} edited`, '--version', version, '--file', expected);
+  const csv = join(folder, 'price-tests.csv');
+  await succeed('price-tests', 'export', '--save-to', csv);
+  const preview = await succeed<{ newTestCount: number; changedTestCount: number; problemCount: number }>('price-tests', 'preview-import', '--csv-file', csv);
+  assert.deepEqual([preview.newTestCount, preview.changedTestCount, preview.problemCount], [0, 0, 0]);
+  await succeed('price-tests', 'import', '--csv-file', csv);
+
+  const releaseId = await succeed<string>('price-releases', 'create', '--name', `${marker} tested`, '--effective-date', nextYear);
+  await succeed('price-releases', 'mass-update', releaseId, '--price-list-id', listId, '--adjustment-type', 'Percentage', '--adjustment-value', '10');
+  type Difference = { priceTestId: string; from: string; to: string | null; expectedNetPrice: number; proposedNetPrice: number; status: string };
+  const getDifference = async (): Promise<Difference> => {
+    const { differences } = await succeed<{ differences: Difference[] }>('price-releases', 'get-price-tests', releaseId);
+    const found = differences.find(({ priceTestId }) => priceTestId === testId);
+    assert.ok(found);
+    return found;
+  };
+  const { status, priceTestId, from, to, expectedNetPrice, proposedNetPrice } = await getDifference();
+  assert.equal(status, 'Open');
+
+  const release = await succeed<{ version: string }>('price-releases', 'get', releaseId);
+  const differences = writeJson('differences.json', { differences: [{ priceTestId, from, to, expectedNetPrice, proposedNetPrice }] });
+  await succeed('price-releases', 'accept-differences', releaseId, '--version', release.version, '--reason', marker, '--file', differences);
+  assert.equal((await getDifference()).status, 'Accepted');
+  await succeed('price-releases', 'withdraw-acceptance', releaseId, '--price-test-id', testId, '--from', from);
+  assert.equal((await getDifference()).status, 'Open');
+
+  await succeed('price-releases', 'delete', releaseId);
+  await succeed('price-tests', 'delete', testId);
+  await succeed('price-lists', 'delete', listId, '--yes');
+  const item = await succeed<{ version: string }>('driver-items', 'get', itemId);
+  await succeed('driver-items', 'delete', itemId, '--version', item.version, '--yes');
 });
 
 test('failures', async () => {
