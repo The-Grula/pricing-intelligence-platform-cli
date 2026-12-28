@@ -1,6 +1,6 @@
 {
   "name": "@grula/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Command line for the Grula Pricing Intelligence Platform, made for AI agents and scripts.",
   "license": "MIT",
   "type": "module",
