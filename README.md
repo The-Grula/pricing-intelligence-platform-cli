@@ -1,6 +1,6 @@
 # Grula command line
 
-`grula` works with the [Grula Pricing Intelligence Platform](https://api.grula.net) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices and check the impact of a change.
+`grula` works with the [Grula Pricing Intelligence Platform](https://grula.net/en) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices and check the impact of a change.
 
 It needs Node.js 22 or newer.
 
