@@ -1,6 +1,6 @@
 ---
 name: grula
-description: Look up, analyse and change B2B prices in the Grula Pricing Intelligence Platform with the grula command line. Use for price lookups, Price Lists, Price Adjustments, Customer Deals, Price Releases, Price Tests, Price Files, wrong prices in orders and invoices, and margin or impact checks in Grula.
+description: Look up, analyse and change B2B prices in the Grula Pricing Intelligence Platform with the grula command line. Use for price lookups, Price Lists, Price Adjustments, Customer Deals, Price Releases, Price Tests, Price Files, wrong prices in orders and invoices, customer rebates and annual bonuses, and margin or impact checks in Grula.
 ---
 
 # Grula command line
@@ -26,6 +26,9 @@ Find commands with `grula commands`, options with `grula <command> --help`, and 
 
 - **Sales Line**: a product sold to a customer, with the net unit price that a shop order, an ERP order or an invoice charged. Its **Approved Price** is what the agreed terms gave for it.
 - **Discrepancy Case**: Sales Lines of one customer and product whose charged price differs from the Approved Price.
+- **Rebate**: money given back to a customer after a period, such as 3% of a year's turnover, often called an annual bonus. It is never part of a looked-up price. A discount on the price is a Price Adjustment.
+- **Rebate Agreement**: what a customer gets back, for which purchases and in which **Rebate Periods**. Its **Rebate Tiers** say from which turnover or number of units which value applies.
+- **Rebate Settlement**: the approved amount of one Rebate Period.
 
 ## Look up prices
 
@@ -82,6 +85,22 @@ grula discrepancy-cases get <id>
 A case shows the charged price, the Approved Price and how it was worked out, and the price at each Sales Step. Use it to explain where the price went wrong. A case is a question: the charged price can also be the right one. Never decide, reopen or assign a case, or mark it as corrected, unless the person asks for exactly that. An agreed price needs the reference of who approved it. Never make one up.
 
 If a sale is missing, look in `grula sales-lines list-unchecked`. It names the reason, such as a driver without a known value.
+
+## Look up and settle Rebates
+
+If Rebates are switched on (`grula rebates availability`):
+
+```sh
+grula rebate-agreements list --search ACME
+grula rebate-agreements get <id>
+grula rebate-agreements export-purchases <id> <period-from> --save-to purchases.csv
+```
+
+Each Rebate Period shows the Counted Turnover, the tier reached, what is missing to the next one, and under `notCounted` the purchases left out, with the reason. A running period shows what was earned so far. It is not a forecast.
+
+Never approve or withdraw a Rebate Settlement, or record a credit note, unless the person asks for exactly that. It is about money owed to a customer. Show the period first, then approve with the `version` and the `amount` of its `result` that they saw. Never make up a reason or a credit note number. Grula pays nothing out: accounting issues the credit note in the ERP.
+
+Changed terms apply to every Rebate Period that isn't approved yet, including past ones. Say so before you run `grula rebate-agreements update`.
 
 ## When something fails
 

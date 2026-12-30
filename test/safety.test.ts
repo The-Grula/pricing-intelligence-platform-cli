@@ -31,7 +31,7 @@ test('the shown request leaves out the content of a Price File', async () => {
 
 test('exactly the commands that change live prices ask for --yes', () => {
   const others = commands.filter(({ effect }) => effect === 'change').map(({ name }) => name.split(' ')[0]);
-  assert.deepEqual([...new Set(others)], ['price-releases', 'price-tests', 'pricing-simulator-items', 'sales-checks', 'sales-lines', 'discrepancy-cases', 'alert-rules', 'webhook-endpoints']);
+  assert.deepEqual([...new Set(others)], ['price-releases', 'price-tests', 'pricing-simulator-items', 'sales-checks', 'sales-lines', 'discrepancy-cases', 'rebate-agreements', 'rebate-settlements', 'alert-rules', 'webhook-endpoints']);
   const liveReleaseSteps = commands.filter(({ name, effect }) => name.startsWith('price-releases') && effect === 'live-change');
   assert.deepEqual(liveReleaseSteps.map(({ name }) => name), ['price-releases publish', 'price-releases undo']);
 });

@@ -92,6 +92,7 @@ test('reads', async () => {
     ['price-tests', 'availability'],
     ['leakage-checks', 'availability'],
     ['sales-checks', 'availability'],
+    ['rebates', 'availability'],
     ['impact-simulations', 'availability'],
     ['pricing-simulators', 'list'],
     ['alert-rules', 'list'],
@@ -289,6 +290,56 @@ test('a wrong price in an order, from sending it to the decision', async (contex
   await succeed('price-lists', 'delete', listId, '--yes');
   const item = await succeed<{ version: string }>('driver-items', 'get', itemId);
   await succeed('driver-items', 'delete', itemId, '--version', item.version, '--yes');
+});
+
+test('a Rebate Agreement from its creation to the credit note', async (context) => {
+  if (!(await succeed<{ enabled: boolean }>('rebates', 'availability')).enabled) {
+    context.skip('Rebates are not available on this API');
+    return;
+  }
+
+  const now = new Date();
+  const periodFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+  const customer = `${marker}-rebate`;
+  const line = { document: customer, line: '1', customer, product: marker, documentDate: periodFrom, quantity: 12, currencyThreeLetterCode: 'EUR', netPrice: 10_000, drivers: [] };
+  await succeed('sales-lines', 'send', '--step', 'Invoice', '--file', writeJson('purchases.json', { lines: [line] }));
+
+  const tiers = writeJson('tiers.json', { tiers: [{ from: 50_000, value: 2 }, { from: 100_000, value: 3 }] });
+  const terms = ['--name', marker, '--customer-name', marker, '--customer-number', customer, '--currency', 'EUR', '--start-date', periodFrom, '--kind', 'Percentage', '--period-length', 'Month', '--file', tiers];
+  type Settlement = { id: string; status: string; creditNote: string | null };
+  type Agreement = { version: string; periods: { from: string; status: string; result: { turnover: number; amount: number } | null; settlement: Settlement | null }[] };
+  const id = await succeed<string>('rebate-agreements', 'create', ...terms);
+  const getAgreement = async () => {
+    const { version, periods } = await succeed<Agreement>('rebate-agreements', 'get', id);
+    const period = periods.find(({ from }) => from === periodFrom);
+    assert.ok(period);
+    return { version, period };
+  };
+
+  const calculated = await getAgreement();
+  assert.deepEqual([calculated.period.status, calculated.period.result?.turnover, calculated.period.result?.amount], ['ReadyToSettle', 120_000, 3600]);
+  await succeed('rebate-agreements', 'update', id, ...terms, '--calculation', 'StepByStep', '--no-leave-out-special-prices', '--version', calculated.version);
+  const changed = await getAgreement();
+  assert.equal(changed.period.result?.amount, 1600);
+  assert.match((await grula('rebate-agreements', 'export-purchases', id, periodFrom)).output, new RegExp(customer));
+  const { items } = await succeed<Page>('rebate-agreements', 'list', '--search', customer, '--ready-to-settle');
+  assert.deepEqual(items.map((agreement) => agreement.id), [id]);
+  await succeed('rebates', 'overview');
+
+  const approve = ['rebate-settlements', 'approve', id, '--period-from', periodFrom];
+  assert.notEqual((await grula(...approve, '--version', changed.version, '--calculated-amount', '3600')).exitCode, 0);
+  const settlementId = await succeed<string>(...approve, '--version', changed.version, '--calculated-amount', '1600', '--amount', '1700', '--reason', marker);
+  const approved = await getAgreement();
+  await succeed('rebate-settlements', 'record-credit-note', id, settlementId, '--version', approved.version, '--credit-note', marker);
+  const credited = await getAgreement();
+  assert.deepEqual([credited.period.status, credited.period.settlement?.creditNote], ['Credited', marker]);
+  assert.notEqual((await grula('rebate-agreements', 'delete', id, '--version', credited.version)).exitCode, 0);
+  await succeed('rebate-settlements', 'withdraw', id, settlementId, '--version', credited.version, '--reason', marker);
+  assert.equal((await getAgreement()).period.status, 'ReadyToSettle');
+
+  const unusedId = await succeed<string>('rebate-agreements', 'create', ...terms);
+  const { version } = await succeed<Agreement>('rebate-agreements', 'get', unusedId);
+  await succeed('rebate-agreements', 'delete', unusedId, '--version', version);
 });
 
 test('failures', async () => {

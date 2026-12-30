@@ -1,6 +1,6 @@
 # Grula command line
 
-`grula` works with the [Grula Pricing Intelligence Platform](https://grula.net/en) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices, check the impact of a change, and find wrong prices in orders and invoices.
+`grula` works with the [Grula Pricing Intelligence Platform](https://grula.net/en) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices, check the impact of a change, find wrong prices in orders and invoices, and settle customer rebates.
 
 It needs Node.js 22 or newer.
 
@@ -71,6 +71,20 @@ grula discrepancy-cases decide <id> --version <version> --decision WrongPrice --
 ```
 
 `grula sales-lines send` takes the lines as JSON. A driver without a value needs an empty `value`; a driver that is missing counts as unknown.
+
+A Rebate Agreement gives a customer money back at the end of a period, such as an annual rebate. Grula works it out from the invoice lines that sales checks receive:
+
+```sh
+echo '{"tiers":[{"from":50000,"value":2},{"from":100000,"value":3}]}' > tiers.json
+grula rebate-agreements create --name "Annual rebate 2027" --customer-name "ACME GmbH" --customer-number C-4711 --currency EUR --start-date 2027-01-01 --kind Percentage --period-length Year --file tiers.json
+
+grula rebate-agreements list --ready-to-settle
+grula rebate-agreements export-purchases <id> 2027-01-01 --save-to purchases.csv
+grula rebate-settlements approve <id> --version <version> --period-from 2027-01-01 --calculated-amount 3600
+grula rebate-settlements record-credit-note <id> <settlement-id> --version <version> --credit-note CN-1001
+```
+
+Grula pays nothing out. Your accounting issues the credit note in the ERP.
 
 - `grula commands` lists every command as JSON.
 - `grula schema <command>` prints the JSON Schema of its `--file`.

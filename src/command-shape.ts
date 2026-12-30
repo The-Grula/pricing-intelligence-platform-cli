@@ -40,11 +40,12 @@ const flagNames: Record<string, string> = {
   priceListIds: 'price-list-id',
   driverItemIds: 'driver-item-id',
   completeDocuments: 'complete-document',
+  customerNumbers: 'customer-number',
   discountId: 'price-adjustment-id',
 };
 
 const pagingParameters = ['pageIndex', 'itemsPerPage'];
-const csvExports: OperationId[] = ['ExportPriceFile', 'ExportPriceTests'];
+const csvExports: OperationId[] = ['ExportPriceFile', 'ExportPriceTests', 'ExportRebatePurchases'];
 const categoryIdField = 'priceAdjustmentPolicyCategoryId';
 
 export function toFlag(property: string): string {

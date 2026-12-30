@@ -2,7 +2,7 @@ import type { OperationId } from './spec.ts';
 
 export type Effect = 'read' | 'change' | 'live-change';
 
-export type Feature = 'price-releases' | 'price-tests' | 'price-files' | 'customer-deals' | 'leakage-checks' | 'sales-checks' | 'impact-simulations';
+export type Feature = 'price-releases' | 'price-tests' | 'price-files' | 'customer-deals' | 'leakage-checks' | 'sales-checks' | 'rebates' | 'impact-simulations';
 
 export interface CommandDefinition {
   name: string;
@@ -34,6 +34,7 @@ const priceTests = { feature: 'price-tests' } as const;
 const priceFiles = { feature: 'price-files' } as const;
 const deals = { feature: 'customer-deals' } as const;
 const salesChecks = { feature: 'sales-checks' } as const;
+const rebates = { feature: 'rebates' } as const;
 const simulations = { feature: 'impact-simulations' } as const;
 
 export const commands: CommandDefinition[] = [
@@ -201,6 +202,30 @@ export const commands: CommandDefinition[] = [
   change('discrepancy-cases mark-corrected', 'MarkDiscrepancyCaseAsCorrected', "Say that a Wrong Price was corrected in a way Grula can't see, such as a credit note without a reference to the invoice.", salesChecks),
   change('discrepancy-cases reopen', 'ReopenDiscrepancyCase', 'Take back the decision about a Discrepancy Case.', salesChecks),
   change('discrepancy-cases check-again', 'CheckDiscrepancyCaseAgain', 'Work out the Approved Prices of a Discrepancy Case again, after a rule was corrected.', salesChecks),
+  read('rebates availability', 'GetRebateAvailability', 'Say whether Rebates are switched on.'),
+  read('rebates overview', 'GetRebateOverview', 'Add up per currency what is ready to settle and what is approved but not credited yet.', rebates),
+  read('rebate-agreements list', 'GetRebateAgreements', 'List Rebate Agreements with their current Rebate Period.', { ...rebates, example: '--ready-to-settle --all' }),
+  read('rebate-agreements get', 'GetRebateAgreement', 'Get a Rebate Agreement with its terms, its Rebate Periods, its Rebate Settlements and its version.', rebates),
+  change('rebate-agreements create', 'CreateRebateAgreement', 'Create a Rebate Agreement. It never changes a looked-up price.', {
+    ...rebates,
+    example:
+      '--name "Annual rebate 2027" --customer-name "ACME GmbH" --customer-number C-4711 --currency EUR --start-date 2027-01-01 --kind Percentage --period-length Year --file tiers.json',
+  }),
+  change('rebate-agreements update', 'ChangeRebateAgreement', 'Replace the terms of a Rebate Agreement. They apply to every Rebate Period that is not approved yet.', rebates),
+  change('rebate-agreements delete', 'DeleteRebateAgreement', 'Delete a Rebate Agreement that has no Rebate Settlement yet.', rebates),
+  read('rebate-agreements export-purchases', 'ExportRebatePurchases', 'Export the invoice lines that count in the Rebate Period starting on a day (CSV).', {
+    ...rebates,
+    example: '<id> 2027-01-01 --save-to purchases.csv',
+  }),
+  change('rebate-settlements approve', 'ApproveRebateSettlement', 'Approve what a Rebate Period that is over has earned. Another --amount needs a --reason. Grula pays nothing out.', {
+    ...rebates,
+    example: '<id> --version <version> --period-from 2027-01-01 --calculated-amount 3600',
+  }),
+  change('rebate-settlements record-credit-note', 'RecordRebateCreditNote', 'Record the number of the credit note that was issued in the ERP for a Rebate Settlement.', {
+    ...rebates,
+    example: '<id> <settlement-id> --version <version> --credit-note CN-1001',
+  }),
+  change('rebate-settlements withdraw', 'WithdrawRebateSettlement', 'Take back a Rebate Settlement, so that its Rebate Period can be settled again.', rebates),
   read('impact-simulations availability', 'GetImpactSimulationAvailability', 'Say whether Impact Simulations and Lookup Simulations are switched on.'),
   read('impact-simulations run', 'RunImpactSimulation', 'Compare what a CSV of Sales Lines would bring in at current and at Proposed Prices. Nothing is stored.', {
     ...simulations,
@@ -273,5 +298,6 @@ export const availabilityOperations: Record<Feature, OperationId> = {
   'customer-deals': 'GetCustomerDealAvailability',
   'leakage-checks': 'GetLeakageCheckAvailability',
   'sales-checks': 'GetSalesCheckAvailability',
+  rebates: 'GetRebateAvailability',
   'impact-simulations': 'GetImpactSimulationAvailability',
 };

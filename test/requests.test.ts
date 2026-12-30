@@ -330,6 +330,42 @@ test('sales lines come from a file, and complete documents from options', async 
   assert.deepEqual(invalid.error?.fields, { '--step (step)': 'must be one of ShopOrder, ErpOrder, Invoice', 'lines[0].netPrice': 'is required' });
 });
 
+test('a Rebate Agreement comes from options and a file of Rebate Tiers', async () => {
+  api.on('POST /api/v1/rebates/agreements', { status: 201, body: itemId });
+  const tiers = [{ from: 50_000, value: 2 }, { from: 100_000, value: 3 }];
+  const options = ['--name', 'Annual rebate', '--customer-name', 'ACME', '--customer-number', 'C1', '--customer-number', 'C2', '--currency', 'EUR'];
+  const create = ['rebate-agreements', 'create', ...options, '--start-date', '2027-01-01', '--end-date', '2027-12-31', '--period-length', 'Year', '--file', writeJson('tiers.json', { tiers })];
+  assert.equal((await api.run([...create, '--kind', 'Percentage'])).exitCode, 0);
+  assert.deepEqual(api.requests[0]?.body, {
+    tiers,
+    name: 'Annual rebate',
+    customerName: 'ACME',
+    customerNumbers: ['C1', 'C2'],
+    currencyThreeLetterCode: 'EUR',
+    startDate: '2027-01-01',
+    endDate: '2027-12-31',
+    kind: 'Percentage',
+    periodLength: 'Year',
+    environmentId,
+  });
+  assert.deepEqual(Object.keys((await api.run([...create, '--kind', 'Discount'])).error?.fields as object), ['--kind (kind)']);
+});
+
+test('a Rebate Settlement needs the version and the amount that were reviewed', async () => {
+  const path = `/api/v1/rebates/agreements/${itemId}/settlements`;
+  api.on(`POST ${path}`, { body: itemId });
+  const approve = ['rebate-settlements', 'approve', itemId, '--period-from', '2027-01-01'];
+  assert.deepEqual(Object.keys((await api.run(approve)).error?.fields as object), ['--version (version)', '--calculated-amount (calculatedAmount)']);
+  assert.equal((await api.run([...approve, '--version', 'AAA=', '--calculated-amount', '3600'])).exitCode, 0);
+  assert.deepEqual(api.requests.map(({ body }) => body), [{ version: 'AAA=', periodFrom: '2027-01-01', calculatedAmount: 3600, environmentId }]);
+});
+
+test('exports the purchases of a Rebate Period', async () => {
+  api.on(`GET /api/v1/rebates/agreements/${itemId}/periods/2027-01-01/purchases`, { text: 'Document,Amount\nINV-1,100', headers: { 'Content-Type': 'text/csv; charset=utf-8' } });
+  assert.equal((await api.run(['rebate-agreements', 'export-purchases', itemId, '2027-01-01'])).output, 'Document,Amount\nINV-1,100');
+  assert.equal((await api.run(['rebate-agreements', 'export-purchases', itemId, 'January'])).exitCode, 2);
+});
+
 test('changing a Discrepancy Case needs the version that was reviewed', async () => {
   const path = `/api/v1/sales-checks/cases/${itemId}/owner`;
   api.on(`POST ${path}`, { status: 204 });
