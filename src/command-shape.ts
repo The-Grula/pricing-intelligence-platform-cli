@@ -39,6 +39,7 @@ const flagNames: Record<string, string> = {
   pricingPolicyIds: 'price-list-id',
   priceListIds: 'price-list-id',
   driverItemIds: 'driver-item-id',
+  completeDocuments: 'complete-document',
   discountId: 'price-adjustment-id',
 };
 

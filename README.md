@@ -1,6 +1,6 @@
 # Grula command line
 
-`grula` works with the [Grula Pricing Intelligence Platform](https://grula.net/en) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices and check the impact of a change.
+`grula` works with the [Grula Pricing Intelligence Platform](https://grula.net/en) from a terminal, a script or an AI agent: look up prices, maintain Price Lists, prepare Price Releases, test them against agreed prices, check the impact of a change, and find wrong prices in orders and invoices.
 
 It needs Node.js 22 or newer.
 
@@ -60,6 +60,17 @@ grula price-tests create --driver Product=ABC --driver "Client=ACME GmbH" --curr
 grula price-tests list                       # against live prices
 grula price-releases get-price-tests <id>    # against a Price Release
 ```
+
+Sales checks compare the prices in orders and invoices with the agreed ones. Differences become Discrepancy Cases:
+
+```sh
+grula sales-lines upload --step Invoice --csv-file invoices.csv
+grula sales-lines list-unchecked                       # what Grula couldn't check, and why
+grula discrepancy-cases list --status Undecided
+grula discrepancy-cases decide <id> --version <version> --decision WrongPrice --note "Old price in the ERP"
+```
+
+`grula sales-lines send` takes the lines as JSON. A driver without a value needs an empty `value`; a driver that is missing counts as unknown.
 
 - `grula commands` lists every command as JSON.
 - `grula schema <command>` prints the JSON Schema of its `--file`.

@@ -315,3 +315,25 @@ test('sends the chosen Organization', async () => {
   await api.run(['drivers', 'get', itemId, '--organization', organizationId]);
   assert.equal(api.requests[0]?.headers['x-organization-id'], organizationId);
 });
+
+test('sales lines come from a file, and complete documents from options', async () => {
+  api.on('POST /api/v1/sales-checks/sales-lines', { body: { receivedCount: 1, changedCount: 1, tooOldCount: 0 } });
+  const file = join(api.folder, 'lines.json');
+  const line = { document: 'O1', line: '1', customer: 'C1', product: 'P1', documentDate: '2027-01-15', quantity: 1, currencyThreeLetterCode: 'EUR', netPrice: 9.5, drivers: [{ name: 'Region', value: '' }] };
+  writeFileSync(file, JSON.stringify({ lines: [line] }));
+  const result = await api.run(['sales-lines', 'send', '--step', 'ErpOrder', '--complete-document', 'O1', '--complete-document', 'O2', '--file', file]);
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(api.requests[0]?.body, { lines: [line], step: 'ErpOrder', completeDocuments: ['O1', 'O2'], environmentId });
+
+  writeFileSync(file, JSON.stringify({ lines: [{ ...line, netPrice: undefined }] }));
+  const invalid = await api.run(['sales-lines', 'send', '--step', 'Quote', '--file', file]);
+  assert.deepEqual(invalid.error?.fields, { '--step (step)': 'must be one of ShopOrder, ErpOrder, Invoice', 'lines[0].netPrice': 'is required' });
+});
+
+test('changing a Discrepancy Case needs the version that was reviewed', async () => {
+  const path = `/api/v1/sales-checks/cases/${itemId}/owner`;
+  api.on(`POST ${path}`, { status: 204 });
+  assert.ok('--version (version)' in ((await api.run(['discrepancy-cases', 'change-owner', itemId])).error?.fields as object));
+  assert.equal((await api.run(['discrepancy-cases', 'change-owner', itemId, '--version', 'AAA='])).exitCode, 0);
+  assert.deepEqual(api.requests.map(({ body }) => body), [{ version: 'AAA=', environmentId }]);
+});

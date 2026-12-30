@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 interface Item {
@@ -90,6 +91,7 @@ test('reads', async () => {
     ['price-files', 'availability'],
     ['price-tests', 'availability'],
     ['leakage-checks', 'availability'],
+    ['sales-checks', 'availability'],
     ['impact-simulations', 'availability'],
     ['pricing-simulators', 'list'],
     ['alert-rules', 'list'],
@@ -214,6 +216,76 @@ test('a Price Test, and a Price Release that differs from it', async (context) =
 
   await succeed('price-releases', 'delete', releaseId);
   await succeed('price-tests', 'delete', testId);
+  await succeed('price-lists', 'delete', listId, '--yes');
+  const item = await succeed<{ version: string }>('driver-items', 'get', itemId);
+  await succeed('driver-items', 'delete', itemId, '--version', item.version, '--yes');
+});
+
+test('a wrong price in an order, from sending it to the decision', async (context) => {
+  if (!(await succeed<{ enabled: boolean }>('sales-checks', 'availability')).enabled) {
+    context.skip('Sales checks are not available on this API');
+    return;
+  }
+
+  const [listDriver] = (await succeed<Page<Item & { driverId: string }>>('price-list-drivers', 'list')).items;
+  assert.ok(listDriver, 'The local Environment needs a Price List driver');
+  const driver = await succeed<Item>('drivers', 'get', listDriver.driverId);
+  const value = `${marker}-sold`;
+  const itemId = await succeed<string>('driver-items', 'create', '--driver-id', driver.id, '--name', value, '--value', value, '--yes');
+  const list = {
+    pricingPolicyDriverItems: [{ pricingPolicyDriverId: listDriver.id, driverItemId: itemId }],
+    pricingPolicyPrices: [{ amount: { amount: 10.5, currencyThreeLetterCode: 'EUR' }, validFrom: '2026-01-01T00:00:00Z', validTo: null }],
+  };
+  const listId = await succeed<string>('price-lists', 'create', '--file', writeJson('sold-list.json', list), '--yes');
+  const { amount } = await succeed<{ amount: { amount: number } }>('prices', 'get', '--driver', `${driver.name}=${value}`, '--currency', 'EUR', '--date', today);
+  const { items: drivers } = await succeed<Page>('drivers', 'list', '--all');
+  const line = {
+    document: marker,
+    line: '1',
+    customer: marker,
+    product: value,
+    documentDate: today,
+    quantity: 10,
+    currencyThreeLetterCode: 'EUR',
+    netPrice: amount.amount - 1,
+    drivers: drivers.map(({ name }) => ({ name, value: name === driver.name ? value : '' })),
+  };
+  const send = ['sales-lines', 'send', '--step', 'ErpOrder', '--complete-document', marker];
+  const received = await succeed<{ changedCount: number }>(...send, '--file', writeJson('lines.json', { lines: [line] }));
+  assert.equal(received.changedCount, 1);
+
+  type Case = { case: { id: string; status: string; belowAmount: number }; version: string };
+  let found: { id: string } | undefined;
+  for (let attempt = 0; attempt < 60 && !found; attempt += 1) {
+    await setTimeout(1000);
+    [found] = (await succeed<Page>('discrepancy-cases', 'list', '--status', 'Undecided', '--search', marker)).items;
+  }
+  assert.ok(found, 'The wrong price must turn up as a case');
+  const caseId = found.id;
+  const getCase = (): Promise<Case> => succeed<Case>('discrepancy-cases', 'get', caseId);
+  const act = async (...args: string[]): Promise<Case> => {
+    const [name = '', ...options] = args;
+    await succeed('discrepancy-cases', name, caseId, '--version', (await getCase()).version, ...options);
+    return getCase();
+  };
+
+  const opened = await getCase();
+  assert.deepEqual([opened.case.status, opened.case.belowAmount], ['Undecided', 10]);
+  const { email } = (await succeed<{ email: string }[]>('discrepancy-cases', 'list-owners'))[0] ?? {};
+  assert.ok(email);
+  await act('change-owner', '--owner-email', email);
+  await act('change-owner');
+  const decided = await act('decide', '--decision', 'WrongPrice', '--cause', 'OutdatedPrice', '--note', marker);
+  assert.equal(decided.case.status, 'WrongPrice');
+  assert.equal((await grula('discrepancy-cases', 'reopen', caseId, '--version', opened.version, '--reason', marker)).exitCode, 6);
+  assert.equal((await act('do-not-pursue', '--reason', marker)).case.status, 'NotPursued');
+  assert.equal((await act('reopen', '--reason', marker)).case.status, 'Undecided');
+
+  await succeed('sales-lines', 'list-unchecked', '--reason', 'UnknownDriverValue');
+  const { minimumAmounts } = await succeed<{ minimumAmounts: unknown[] }>('sales-checks', 'get-settings');
+  await succeed('sales-checks', 'change-settings', '--file', writeJson('settings.json', { minimumAmounts }));
+  await succeed(...send, '--file', writeJson('no-lines.json', { lines: [] }));
+
   await succeed('price-lists', 'delete', listId, '--yes');
   const item = await succeed<{ version: string }>('driver-items', 'get', itemId);
   await succeed('driver-items', 'delete', itemId, '--version', item.version, '--yes');

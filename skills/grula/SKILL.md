@@ -1,6 +1,6 @@
 ---
 name: grula
-description: Look up, analyse and change B2B prices in the Grula Pricing Intelligence Platform with the grula command line. Use for price lookups, Price Lists, Price Adjustments, Customer Deals, Price Releases, Price Tests, Price Files and margin or impact checks in Grula.
+description: Look up, analyse and change B2B prices in the Grula Pricing Intelligence Platform with the grula command line. Use for price lookups, Price Lists, Price Adjustments, Customer Deals, Price Releases, Price Tests, Price Files, wrong prices in orders and invoices, and margin or impact checks in Grula.
 ---
 
 # Grula command line
@@ -23,6 +23,9 @@ Find commands with `grula commands`, options with `grula <command> --help`, and 
 - **Customer Deal**: an agreed net price that replaces the Price List and all Price Adjustments.
 - **Price Release**: a set of price changes that is reviewed, published and undone as one.
 - **Price Test**: a lookup whose price the Organization has agreed on. Its **Expected Price** is the net unit price the lookup must return.
+
+- **Sales Line**: a product sold to a customer, with the net unit price that a shop order, an ERP order or an invoice charged. Its **Approved Price** is what the agreed terms gave for it.
+- **Discrepancy Case**: Sales Lines of one customer and product whose charged price differs from the Approved Price.
 
 ## Look up prices
 
@@ -65,6 +68,20 @@ To import a Price File, run `grula price-files preview` first. Fix every problem
 An end date without a time, such as `--valid-to 2027-06-30`, includes that whole day in UTC. Other dates mean the start of the day.
 
 To update an item, get it first and send its `version` back. An update replaces the whole item, so keep the fields you don't want to change.
+
+## Find wrong prices in orders and invoices
+
+If sales checks are switched on (`grula sales-checks availability`):
+
+```sh
+grula sales-checks overview
+grula discrepancy-cases list --status Undecided
+grula discrepancy-cases get <id>
+```
+
+A case shows the charged price, the Approved Price and how it was worked out, and the price at each Sales Step. Use it to explain where the price went wrong. A case is a question: the charged price can also be the right one. Never decide, reopen or assign a case, or mark it as corrected, unless the person asks for exactly that. An agreed price needs the reference of who approved it. Never make one up.
+
+If a sale is missing, look in `grula sales-lines list-unchecked`. It names the reason, such as a driver without a known value.
 
 ## When something fails
 

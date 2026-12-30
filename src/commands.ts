@@ -2,7 +2,7 @@ import type { OperationId } from './spec.ts';
 
 export type Effect = 'read' | 'change' | 'live-change';
 
-export type Feature = 'price-releases' | 'price-tests' | 'price-files' | 'customer-deals' | 'leakage-checks' | 'impact-simulations';
+export type Feature = 'price-releases' | 'price-tests' | 'price-files' | 'customer-deals' | 'leakage-checks' | 'sales-checks' | 'impact-simulations';
 
 export interface CommandDefinition {
   name: string;
@@ -33,6 +33,7 @@ const releaseDraft = { ...releases, fetchesReleaseVersion: true } as const;
 const priceTests = { feature: 'price-tests' } as const;
 const priceFiles = { feature: 'price-files' } as const;
 const deals = { feature: 'customer-deals' } as const;
+const salesChecks = { feature: 'sales-checks' } as const;
 const simulations = { feature: 'impact-simulations' } as const;
 
 export const commands: CommandDefinition[] = [
@@ -172,6 +173,34 @@ export const commands: CommandDefinition[] = [
 
   read('leakage-checks availability', 'GetLeakageCheckAvailability', 'Say whether Leakage Checks are switched on.'),
   read('leakage-checks run', 'RunLeakageCheck', 'Compare a CSV of Sales Lines with their Approved Prices. Nothing is stored.', { feature: 'leakage-checks', example: '--csv-file sales.csv' }),
+  read('sales-checks availability', 'GetSalesCheckAvailability', 'Say whether sales checks are switched on.'),
+  read('sales-checks overview', 'GetSalesCheckOverview', 'Add up the Discrepancy Cases per currency, and show how much of the sales of the last 30 days was checked.', salesChecks),
+  read('sales-checks get-settings', 'GetSalesCheckSettings', 'Get the smallest amount per currency from which the daily summary announces a Discrepancy Case.', salesChecks),
+  change('sales-checks change-settings', 'ChangeSalesCheckSettings', 'Set the smallest amount per currency from which the daily summary announces a Discrepancy Case.', {
+    ...salesChecks,
+    example: '--file minimum-amounts.json',
+  }),
+  change('sales-lines send', 'SendSalesLines', 'Send Sales Lines of confirmed orders or posted invoices to be checked. Sending the same line again replaces it.', {
+    ...salesChecks,
+    example: '--step ErpOrder --file sales-lines.json',
+  }),
+  change('sales-lines upload', 'UploadSalesLines', 'Send the Sales Lines of a CSV file to be checked: all of them or none.', {
+    ...salesChecks,
+    example: '--step Invoice --csv-file invoices.csv',
+  }),
+  read('sales-lines list-unchecked', 'GetUncheckedSalesLines', "List the Sales Lines of the last 30 days that couldn't be checked, each with the reason.", salesChecks),
+  read('discrepancy-cases list', 'GetDiscrepancyCases', 'List Discrepancy Cases, the largest open amount first.', { ...salesChecks, example: '--status Undecided --all' }),
+  read('discrepancy-cases get', 'GetDiscrepancyCase', 'Get a Discrepancy Case with its Sales Lines, the price at each Sales Step, what was done and its version.', salesChecks),
+  read('discrepancy-cases list-owners', 'GetPossibleCaseOwners', 'List the people who can own and decide Discrepancy Cases.', salesChecks),
+  change('discrepancy-cases change-owner', 'ChangeDiscrepancyCaseOwner', 'Give a Discrepancy Case to someone who can decide it. Without --owner-email, it belongs to nobody afterwards.', salesChecks),
+  change('discrepancy-cases decide', 'DecideDiscrepancyCase', 'Decide a Discrepancy Case: the price was wrong, it was agreed, or the rule in Grula is wrong. An agreed price needs --approval-reference.', {
+    ...salesChecks,
+    example: '<id> --version <version> --decision WrongPrice --cause OutdatedPrice --note "Old price in the ERP"',
+  }),
+  change('discrepancy-cases do-not-pursue', 'DoNotPursueDiscrepancyCase', 'Leave a Wrong Price as it was charged.', salesChecks),
+  change('discrepancy-cases mark-corrected', 'MarkDiscrepancyCaseAsCorrected', "Say that a Wrong Price was corrected in a way Grula can't see, such as a credit note without a reference to the invoice.", salesChecks),
+  change('discrepancy-cases reopen', 'ReopenDiscrepancyCase', 'Take back the decision about a Discrepancy Case.', salesChecks),
+  change('discrepancy-cases check-again', 'CheckDiscrepancyCaseAgain', 'Work out the Approved Prices of a Discrepancy Case again, after a rule was corrected.', salesChecks),
   read('impact-simulations availability', 'GetImpactSimulationAvailability', 'Say whether Impact Simulations and Lookup Simulations are switched on.'),
   read('impact-simulations run', 'RunImpactSimulation', 'Compare what a CSV of Sales Lines would bring in at current and at Proposed Prices. Nothing is stored.', {
     ...simulations,
@@ -243,5 +272,6 @@ export const availabilityOperations: Record<Feature, OperationId> = {
   'price-files': 'GetPriceFileAvailability',
   'customer-deals': 'GetCustomerDealAvailability',
   'leakage-checks': 'GetLeakageCheckAvailability',
+  'sales-checks': 'GetSalesCheckAvailability',
   'impact-simulations': 'GetImpactSimulationAvailability',
 };
